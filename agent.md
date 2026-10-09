@@ -133,11 +133,15 @@
 > Фактически **events и tracking есть для всех 20 матчей**. Пересечение = 20, а не 10.
 > Пересчитай все ожидаемые N и обнови документ.
 
-### 3.2 Промежуточные артефакты в корне (не коммитить!)
+### 3.2 Промежуточные артефакты (не коммитить!)
+
+Канонический путь — `data/processed/`. В корне остались **дубликаты**, которые
+песочница удалить не может (см. §4.3) — их удаляет пользователь вручную.
+
 | Файл | Что внутри | Комментарий |
 |---|---|---|
-| `df.parquet` | 59 029 × 160 — tracking в широком формате **только для матча 1886347** | рабочий кеш |
-| `final_df.parquet` | 5 652 × 52 — OBE (counter_press + recovery_press) **по всем 20 матчам** | **только event-поля, tracking-фич там НЕТ** |
+| `data/processed/df.parquet` | 59 029 × 160 — tracking в широком формате **только для матча 1886347** | рабочий кеш |
+| `data/processed/final_df.parquet` | 5 652 × 52 — OBE (counter_press + recovery_press) **по всем 20 матчам** | **только event-поля, tracking-фич там НЕТ** |
 
 **Критично:** `final_df.parquet` — это выгрузка событий после фильтра качества,
 а **не** результат `compute_obe_tracking_features`. Колонок `lsi`, `directional_lsi`,
@@ -187,10 +191,30 @@ Bundled Python харнесса (3.12) **не использовать** — т�
   отдельно в чистом окружении вне песочницы.
 
 ### 4.3 Прочее по среде
-- `git` в песочнице падает при передаче вывода через pipe
-  (`fatal: couldn't create signal pipe`). Запускать `git` без пайпов.
+
+**Git в песочнице (важно, проверено 2026-10-09):**
+
+| Операция | Статус | Причина / обход |
+|---|---|---|
+| `git init`, `add`, `commit`, `log`, `ls-files`, `rev-parse`, `rm --cached`, `archive` | ✅ работают | — |
+| `git status` / `diff` в `opendata/` | ❌ падает | репозиторий использует **git-lfs** (`filter.lfs.process`), а песочница блокирует именованные каналы → `sh.exe: couldn't create signal pipe` |
+| `git clone` (в т.ч. локальный) | ❌ падает | локальный транспорт запускает `sh.exe` |
+| что-либо через `\|` в PowerShell для git | ❌ падает | то же |
+
+**Обходы:**
+- Для проверки содержимого коммита использовать `git archive HEAD -o file.tar` + `tar -xf` —
+  это не spawn'ит shell и работает.
+- `git status` в корневом репозитории работает (там нет LFS-файлов).
+- **Тест «чистого клона» обязан прогоняться вне песочницы** — в ней его не сделать.
+
+**Прочее:**
+- `git` identity уже настроен: `permyakov-andrew` / `permyakov.andrew1990@gmail.com`.
 - Песочница DSH: workspace-write для `D:\analytics_cup2026`. Права на папку были починены
   2026-10-09, откат-скрипт лежит в `.dsh_acl_recovery/` (в git не коммитить).
+- ⚠️ **Файлы, созданные до старта песочницы, нельзя удалить или переместить** из-под неё
+  (`Remove-Item` / `Move-Item` → «Отказано в доступе»), хотя чтение, копирование и перезапись работают.
+  Это унаследованный ACE `Everyone:(CI)(DENY)(S,DC)` + отсутствие у этих файлов ACE песочницы.
+  **ACL руками не правим.** Такие файлы добавляются в `.gitignore`, а удаляет их пользователь вручную.
 - Сайт pysport.org рендерится на клиенте — `web_fetch` отдаёт только `<title>`.
   Читать через `https://api.microlink.io/?url=<encoded>&meta=false&data.text.selector=body&data.text.type=text`.
 
@@ -199,16 +223,28 @@ Bundled Python харнесса (3.12) **не использовать** — т�
 ## 5. Текущее состояние кода: технический долг
 
 ### 5.1 Что есть
+- **Репозиторий инициализирован** (2026-10-09, ветка `main`, коммит `186c7b3`). См. §9.
 - `turnovers.ipynb` — 112 ячеек, основной «черновик»: загрузка через `kloppy` + `databallpy`,
   функции `compute_*`, `detect_turnovers`, анимация через `FuncAnimation`/`mplsoccer`.
 - `opendata/test.ipynb` — 44 ячейки, эксперименты с загрузкой tracking/events/phases
   и нормализацией направления атаки (полезный референс).
-- `events.ipynb` — **0 байт**, пустой.
+- `src/analytics_cup/config.py` — переключатель источника данных и константы (готов, протестирован).
+- `pyproject.toml` — позволяет `pip install -e .` и `import analytics_cup`.
 - `docs/one_pager.md` — под старый формат Research Track, с плейсхолдерами `[ваше имя]`, `[дата]`.
 - `docs/data_dictionary.md` — подробный, но часть полей и объёмов устарела (см. §3.1, §3.3).
-- `docs/progress.md` — **пустой**.
-- `Новый текстовый документ.txt` — план структуры репозитория (ещё не реализован).
-- `src/` в корне проекта **отсутствует** — весь код живёт в ноутбуках.
+- `docs/work_plan.md`, `docs/progress.md` — план и журнал (заполнены).
+- `skills/` — 4 навыка + README.
+
+**Мусор, подлежащий ручному удалению пользователем** (переместить/удалить из песочницы нельзя, §4.3):
+
+| Файл | Почему |
+|---|---|
+| `df.parquet`, `final_df.parquet` (в корне) | дубликаты: канонические копии уже в `data/processed/` |
+| `events.ipynb` | пустой файл (0 байт), создан по ошибке |
+| `Новый текстовый документ.txt` | черновик структуры, перенесён в §6.1 |
+| `20250216 - Dynamic Events CSV Specifications.pdf` | проприетарная документация SkillCorner, не распространяем |
+
+Все четыре позиции уже в `.gitignore`, в коммит не попадут.
 
 ### 5.2 Подтверждённые баги (обязательны к исправлению)
 1. **`compute_lsi_for_frame`** — `if not velocities_ahead or not velocities_behind: return np.nan`
@@ -243,33 +279,51 @@ Bundled Python харнесса (3.12) **не использовать** — т�
 
 ## 6. Соглашения проекта
 
-### 6.1 Целевая структура репозитория
+### 6.1 Структура репозитория
+
+Фактическое состояние после P0 (✅ — уже есть, ⬜ — план):
+
 ```
-analytics-cup-2/
+analytics_cup2026/
 ├── src/analytics_cup/          # весь переиспользуемый код (пакет)
-│   ├── config.py               # пути, константы (SKC_DATA_ROOT, окна, fps)
-│   ├── data_loader.py          # загрузка tracking/events/phases/meta
-│   ├── turnover_detection.py   # детекция смены владения
-│   ├── event_processor.py      # OBE → эпизоды, фильтр качества
-│   ├── tracking_processor.py   # LSI, компактность, спред и др.
-│   ├── features.py             # сборка матрицы признаков
-│   ├── fusion.py               # слияние tracking + events по possession id
-│   ├── clustering.py           # кластеризация + устойчивость
-│   ├── outcomes.py             # связь кластеров с outcome-метками
-│   └── visualization.py        # графики и анимации
-├── notebooks/                  # тонкие ноутбуки-вызовы (01_eda, 02_..., 06_viz)
-├── scripts/                    # CLI: build_features.py, run_clustering.py
-├── tests/                      # pytest
-├── figures/                    # генерируемые артефакты (не коммитить или только финальные)
-├── docs/                       # one_pager.md, data_dictionary.md, work_plan.md
-├── README.md                   # ≤1000 слов, ≤2 фигуры/таблицы
-├── LICENSE.md                  # MIT
-├── requirements.txt            # фиксированные версии из .cup_env
-├── .gitignore                  # data/, *.parquet, .dsh_acl_recovery/, _scratch/
-└── agent.md                    # этот файл
+│   ├── __init__.py             # ✅
+│   ├── config.py               # ✅ пути, SKC_DATA_ROOT, константы
+│   ├── data_loader.py          # ⬜ P1: загрузка tracking/events/phases/meta
+│   ├── turnover_detection.py   # ⬜ P1: детекция смены владения
+│   ├── event_processor.py      # ⬜ P1: OBE → эпизоды, фильтр качества
+│   ├── tracking_processor.py   # ⬜ P2: LSI, компактность и др.
+│   ├── features.py             # ⬜ P2: сборка матрицы признаков
+│   ├── clustering.py           # ⬜ P3: кластеризация + устойчивость
+│   ├── outcomes.py             # ⬜ P4: связь кластеров с outcome-метками
+│   └── visualization.py        # ⬜ P5: графики и анимации
+├── notebooks/                  # ⬜ P1+: тонкие ноутбуки-вызовы
+├── scripts/                    # ⬜ P6: run_all.py и CLI
+├── tests/                      # ⬜ P1: pytest
+├── figures/                    # ✅ каталог, содержимое не коммитится
+├── data/processed/             # ✅ канонические .parquet (вне git)
+├── docs/                       # ✅ one_pager, data_dictionary, work_plan, progress
+├── skills/                     # ✅ процедуры для агента
+├── README.md                   # ✅ заготовка (финал ≤1000 слов в P6)
+├── LICENSE.md                  # ✅ MIT
+├── requirements.txt            # ✅ пины окружения
+├── pyproject.toml              # ✅ пакет + pytest config
+├── .gitignore                  # ✅
+└── agent.md                    # ✅ этот файл
 ```
-`opendata/` — не коммитить как есть; оформить как git submodule (`git submodule add`)
-или добавить в `.gitignore` и описать в README, как клонировать.
+
+**`opendata/` — добавлен в `.gitignore`, НЕ submodule.**
+
+Почему не submodule:
+1. Пайплайн сдачи работает в режиме `remote` и локальный клон ему не нужен.
+2. `git submodule add` требует сети, которой в песочнице нет, а `git-lfs`
+   в этом репозитории через песочницу не работает вовсе (§4.3).
+3. Клон SkillCorner/opendata тянет сотни мегабайт через LFS — для судьи это
+   лишний барьер на пути к «работает из коробки».
+
+Склонировать локально (для режима `local`, опционально):
+```bash
+git clone https://github.com/SkillCorner/opendata.git opendata
+```
 
 ### 6.2 Код
 - Python 3.11, `from __future__ import annotations` не обязателен.
@@ -282,10 +336,11 @@ analytics-cup-2/
 
 ### 6.3 Данные
 - **Никогда** не коммитить `*.jsonl`, `*.parquet`, `*.csv` из `data/` в git.
-- Данные грузятся через `config.SKC_DATA_ROOT`:
+- Данные грузятся через `config.DATA_SOURCE` (`SKC_DATA_ROOT`):
   - `local` → `opendata/data/...` (разработка в песочнице);
   - `remote` → `https://raw.githubusercontent.com/SkillCorner/opendata/master/...` (сдача).
-- `df.parquet` / `final_df.parquet` — временный кеш, в `.gitignore`.
+    Для tracking обязателен `media.githubusercontent.com` — файлы в Git LFS.
+- Канонические промежуточные артефакты — `data/processed/*.parquet` (в `.gitignore`).
 
 ### 6.4 Определение готовности (Definition of Done)
 - [ ] `pytest` зелёный, есть тесты на `detect_turnovers`, LSI и сборку признаков.
@@ -321,14 +376,20 @@ analytics-cup-2/
 # Интерпретатор проекта
 D:\anaconda\envs\.cup_env\python.exe
 
-# Установка недостающего
+# Запуск из исходников без установки
+$env:PYTHONPATH = "D:\analytics_cup2026\src"
+
+# Установка недостающего (требует сети — в песочнице недоступно)
 D:\anaconda\envs\.cup_env\python.exe -m pip install scikit-learn pytest statsmodels
 
 # Профиль артефактов
-D:\anaconda\envs\.cup_env\python.exe -c "import pandas as pd; df=pd.read_parquet('final_df.parquet'); print(df.shape); print(df.isna().mean().sort_values(ascending=False).head(20))"
+D:\anaconda\envs\.cup_env\python.exe -c "import pandas as pd; df=pd.read_parquet('data/processed/final_df.parquet'); print(df.shape); print(df.isna().mean().sort_values(ascending=False).head(20))"
 
 # Тесты
 D:\anaconda\envs\.cup_env\python.exe -m pytest tests -q
+
+# Содержимое коммита без git clone (в песочнице clone не работает)
+git archive HEAD -o data\processed\_head.tar; tar -xf data\processed\_head.tar -C <пустая-папка>
 ```
 ```bash
 # Чтение JS-рендеримых страниц (web_fetch не умеет JS)
@@ -346,4 +407,48 @@ https://api.microlink.io/?url=<URL-ENCODED>&meta=false&data.text.selector=body&d
 - Данные Basketball: https://github.com/SkillCorner/opendata-basketball
 - Шаблон Research Track 1-го издания (устарел для Cup 2.0): https://github.com/PySport/analytics_cup_research
 - Подача: https://submissions.analytics-cup.org/
-- Спецификация Dynamic Events (PDF в корне): `20250216 - Dynamic Events CSV Specifications.pdf`
+- Спецификация Dynamic Events: `https://github.com/SkillCorner/opendata/blob/master/docs/`
+  (локальная копия PDF в корне в git не коммитится)
+
+---
+
+## 9. Состояние работ
+
+| Фаза | Статус | Комментарий |
+|---|---|---|
+| **P0** Гигиена репозитория и каркас | ✅ **выполнено 2026-10-09** | коммит `186c7b3`, 20 файлов, данных нет |
+| P1 Данные и пайплайн эпизодов | ⬜ следующая | `data_loader.py`, `turnover_detection.py`, тесты |
+| P2 Tracking-признаки | ⬜ | критический путь, нужна векторизация |
+| P3 Кластеризация | ⬜ | требует `scikit-learn` (не установлен) |
+| P4 Связь с исходом | ⬜ | |
+| P5 Визуализация | ⬜ | |
+| P6 README и документация | ⬜ | |
+| P7 Видео ≤60 с | ⬜ | |
+| P8 Верификация и подача | ⬜ | цель — 15 декабря |
+
+### Что сделано в P0
+- `git init -b main`, первый коммит `186c7b3`, 20 файлов, 1.42 MiB, **данных нет**.
+- `.gitignore` — исключены `opendata/`, `data/**`, все бинарные форматы данных,
+  артефакты песочницы, сгенерированные фигуры и 4 посторонних локальных файла.
+- `LICENSE.md` (MIT) + оговорка, что данные SkillCorner лицензией не покрыты.
+- `requirements.txt` с пинами рабочего окружения.
+- `pyproject.toml` — `pip install -e .` и конфиг pytest.
+- `src/analytics_cup/config.py` — протестирован в обоих режимах (`local`/`remote`).
+- `README.md` — заготовка с инструкцией по данным.
+- Проверено: экспорт коммита через `git archive` даёт 20 файлов, без данных,
+  пакет `analytics_cup` импортируется из чистого экспорта.
+
+### Осталось на ручную уборку (см. §4.3)
+Удалить из `D:\analytics_cup2026` в обычной консоли (вне песочницы):
+
+```powershell
+Remove-Item "D:\analytics_cup2026\df.parquet", "D:\analytics_cup2026\final_df.parquet",
+            "D:\analytics_cup2026\events.ipynb", "D:\analytics_cup2026\Новый текстовый документ.txt",
+            "D:\analytics_cup2026\20250216 - Dynamic Events CSV Specifications.pdf"
+```
+
+### Следующий шаг — P1
+1. `data_loader.py`: загрузка tracking через kloppy, events/phases/meta — по `skills/data-loading.md`.
+2. `turnover_detection.py`: перенос `detect_turnovers` из ноутбука, `min_possession_frames=3`.
+3. `tests/` + `pytest` (пакет ещё не установлен — нужен `pip install pytest`).
+4. Собрать `data/processed/episodes.parquet` по 20 матчам, сверить с эталоном 5 652 OBE.
