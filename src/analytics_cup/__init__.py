@@ -1,10 +1,10 @@
-"""Analytics Cup 2.0 — коллективные паттерны контр-прессинга (A-League 2024/25).
+"""Analytics Cup 2.0: collective response after ball loss, A-League 2024/25.
 
-Пакет с переиспользуемым кодом проекта. Ноутбуки в ``notebooks/`` должны
-содержать только вызовы функций отсюда.
+Reusable project calculations. Notebooks explain the research and call these modules.
 """
 
 from __future__ import annotations
+
 
 __version__ = "0.1.0"
 

@@ -19,6 +19,16 @@ data/**
 .dsh_acl_recovery/
 _scratch/
 .pytest_cache/
+# Временные каталоги установщика, оставшиеся после проверки окружения
+pip-build-tracker-*/
+pip-ephem-wheel-cache-*/
+pip-install-*/
+# Локальные переменные окружения и ключи доступа
+.env
+.env.*
+!.env.example
+*.pem
+*.key
 
 # ============================================================
 #  Python
@@ -33,12 +43,6 @@ dist/
 venv/
 env/
 .ipynb_checkpoints/
-
-# ============================================================
-#  Генерируемые артефакты
-# ============================================================
-figures/**
-!figures/.gitkeep
 
 # ============================================================
 #  Локальные файлы, не относящиеся к проекту
@@ -58,3 +62,12 @@ events.ipynb
 .idea/
 Thumbs.db
 desktop.ini
+# Local archive of experiments, drafts and development history
+/experiments/
+
+
+# Temporary Russian notebook for personal review
+/notebooks/submisson_ru.ipynb
+
+# Development checks remain local
+/tests/
